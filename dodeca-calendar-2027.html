@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="icon" href="data:,">
+<title>2027 十二面体日历</title>
+<style>
+:root{--pink:#f9dbe7;--ink:#211a20;--muted:#7a6a72;--accent:#d6336c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#fdf3f7;color:var(--ink);font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding-bottom:calc(84px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+main{max-width:520px;margin:auto;padding:14px 14px 8px}
+h1{font-size:21px;margin:2px 0 4px}
+.sub{font-size:13px;color:var(--muted);line-height:1.55;margin:0 0 12px}
+.canvaswrap{background:#fff;border-radius:18px;padding:10px;box-shadow:0 10px 30px #a03a5c1a}
+svg{display:block;width:100%;height:auto;background:var(--pink);border-radius:10px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#ffffffee;backdrop-filter:blur(10px);border-top:1px solid #f3e2ea;padding:10px 12px calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:20}
+.bar-inner{max-width:520px;margin:auto;display:flex;gap:8px}
+.btn{flex:1;display:flex;align-items:center;justify-content:center;min-height:54px;border-radius:14px;font-size:15px;font-weight:600;border:1px solid #ecd3de;background:#fff;color:var(--ink);cursor:pointer;padding:6px 2px;text-align:center;white-space:nowrap}
+.btn input{display:none}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn:active{filter:brightness(.94)}
+.btn[disabled]{opacity:.55}
+.overlay{position:fixed;inset:0;background:#1d141acc;z-index:50;display:none;overflow-y:auto;padding:18px 14px calc(18px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+.overlay.open{display:block}
+.overlay .sheet{max-width:520px;margin:auto;background:#fff;border-radius:18px;padding:16px;text-align:center}
+.overlay h2{font-size:17px;margin:2px 0 6px}
+.overlay p{font-size:13.5px;color:var(--muted);line-height:1.6;margin:6px 0 12px}
+.overlay img{width:100%;height:auto;border-radius:10px;-webkit-touch-callout:default}
+.overlay .acts{display:flex;gap:8px;margin-top:14px}
+.overlay a.btn{text-decoration:none}
+</style>
+</head>
+<body>
+<main>
+  <div class="canvaswrap">
+    <svg id="art" viewBox="0 0 864 1536" xmlns="http://www.w3.org/2000/svg" aria-label="2027 十二面体日历展开图">
+      <defs id="defs"></defs>
+      <rect width="864" height="1536" fill="#f9dbe7"/>
+      <g id="flaps" fill="#ffffff" stroke="#f0b9d0" stroke-width="2" stroke-linejoin="round"></g>
+      <g id="bases" fill="#ffffff"></g>
+      <g id="images"></g>
+      <g id="calendars" style="pointer-events:none"></g>
+      <g id="outlines" fill="none" stroke="#f0b9d0" stroke-width="2.4" stroke-linejoin="round"></g>
+      <g id="hits"></g>
+    </svg>
+  </div>
+</main>
+
+<div class="bar"><div class="bar-inner">
+  <label class="btn primary">＋选12张照片<input id="bulk" type="file" accept="image/*" multiple></label>
+  <button class="btn" id="clear" type="button">清空</button>
+  <button class="btn" id="export" type="button">导出PNG</button>
+</div></div>
+
+<div class="overlay" id="overlay" role="dialog" aria-label="导出结果">
+  <div class="sheet">
+    <h2 id="ovTitle">日历图做好啦</h2>
+    <p id="ovText">iPhone 上长按下面的图片 →「存储到照片」即可保存；也可以点「保存 / 分享」。</p>
+    <img id="ovImg" alt="导出的十二面体日历图">
+    <div class="acts">
+      <button class="btn primary" id="ovShare" type="button">保存 / 分享</button>
+      <a class="btn" id="ovDownload" download="2027十二面体日历.png">下载 PNG</a>
+      <button class="btn" id="ovClose" type="button">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const W = 864, H = 1536, YEAR = 2027;
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs) {
+  const n = document.createElementNS(NS, tag);
+  Object.entries(attrs || {}).forEach(([k, v]) => n.setAttribute(k, v));
+  return n;
+}
+
+// ---- 几何：两朵不一样朝向的五瓣花 ----
+// 共边五边形朝向必然错开 36°；花瓣沿中心五边形的边外贴。
+const R = 142;                        // 五边形外接圆半径
+const AP = R * Math.cos(Math.PI / 5); // 边心距
+function makePent(cx, cy, rotDeg) {
+  const verts = [];
+  for (let i = 0; i < 5; i++) {
+    const a = (rotDeg + i * 72) * Math.PI / 180;
+    verts.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]);
+  }
+  return { cx, cy, rotDeg, verts };
+}
+function attach(parent, edge) {
+  const p1 = parent.verts[edge], p2 = parent.verts[(edge + 1) % 5];
+  const mx = (p1[0] + p2[0]) / 2, my = (p1[1] + p2[1]) / 2;
+  let nx = mx - parent.cx, ny = my - parent.cy;
+  const l = Math.hypot(nx, ny); nx /= l; ny /= l;
+  return makePent(mx + nx * AP, my + ny * AP, parent.rotDeg + 36);
+}
+// 上花：中心 December，October 西北 / September 东北 / August 东 / July 下 / November 西
+const decP = makePent(485, 395, -154);
+const octP = attach(decP, 0), sepP = attach(decP, 1), augP = attach(decP, 2),
+      julP = attach(decP, 3), novP = attach(decP, 4);
+// 下花：中心 June，March 上 / February 右 / January 下 / May 左下 / April 左上
+// 两花只通过 July–March 一条边相连
+const marP = attach(julP, 2);
+const junP = attach(marP, 2);
+const febP = attach(junP, 0), janP = attach(junP, 1),
+      mayP = attach(junP, 2), aprP = attach(junP, 3);
+
+const months = [
+  { name: 'January',   p: janP, heart: junP },
+  { name: 'February',  p: febP, heart: junP },
+  { name: 'March',     p: marP, heart: junP },
+  { name: 'April',     p: aprP, heart: junP },
+  { name: 'May',       p: mayP, heart: junP },
+  { name: 'June',      p: junP, heart: null },
+  { name: 'July',      p: julP, heart: decP },
+  { name: 'August',    p: augP, heart: decP },
+  { name: 'September', p: sepP, heart: decP },
+  { name: 'October',   p: octP, heart: decP },
+  { name: 'November',  p: novP, heart: decP },
+  { name: 'December',  p: decP, heart: null }
+];
+
+// 整体居中
+const allPts = months.flatMap(m => m.p.verts);
+const minX = Math.min(...allPts.map(p => p[0])), maxX = Math.max(...allPts.map(p => p[0]));
+const minY = Math.min(...allPts.map(p => p[1])), maxY = Math.max(...allPts.map(p => p[1]));
+const shiftX = (W - (maxX - minX)) / 2 - minX;
+const shiftY = (H - (maxY - minY)) / 2 - minY;
+months.forEach(m => {
+  m.p.cx += shiftX; m.p.cy += shiftY;
+  m.p.verts = m.p.verts.map(([x, y]) => [x + shiftX, y + shiftY]);
+  // 日历内容朝向：花瓣的「上」指向花心（跟参考图一致）；花心本身倾斜 12°
+  if (m.heart) {
+    const dx = m.heart.cx + shiftX - m.p.cx, dy = m.heart.cy + shiftY - m.p.cy;
+    m.rot = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+  } else m.rot = 12;
+});
+
+function ptsToPath(pts) {
+  return pts.map((pt, i) => (i ? 'L' : 'M') + pt[0].toFixed(2) + ' ' + pt[1].toFixed(2)).join(' ') + ' Z';
+}
+
+// ---- 梯形折边：逐面对照参考图，只保留截图里有的（共 19 个）----
+// 上花每瓣只有逆时针侧边 1 个；下花每瓣逆时针侧边 + 两条远边，
+// March 因一条远边与 July 共边，只有 2 个。截图没有的边不加。
+const FLAP_EDGES = {
+  January: [2, 1, 0], February: [1, 0, 4], March: [1, 0],
+  April: [4, 3, 2], May: [3, 2, 1], June: [],
+  July: [4], August: [3], September: [2], October: [1], November: [0],
+  December: []
+};
+(function renderFlaps() {
+  const g = document.getElementById('flaps');
+  const flapW = 24;
+  months.forEach(m => {
+    for (const e of FLAP_EDGES[m.name]) {
+      const p1 = m.p.verts[e], p2 = m.p.verts[(e + 1) % 5];
+      const mx = (p1[0] + p2[0]) / 2, my = (p1[1] + p2[1]) / 2;
+      let nx = mx - m.p.cx, ny = my - m.p.cy;
+      const nl = Math.hypot(nx, ny); nx /= nl; ny /= nl;
+      const ex = p2[0] - p1[0], ey = p2[1] - p1[1];
+      const elen = Math.hypot(ex, ey), ux = ex / elen, uy = ey / elen;
+      const bevel = Math.min(flapW * 0.78, elen * 0.24);
+      const q1 = [p1[0] + nx * flapW + ux * bevel, p1[1] + ny * flapW + uy * bevel];
+      const q2 = [p2[0] + nx * flapW - ux * bevel, p2[1] + ny * flapW - uy * bevel];
+      g.append(el('path', { d: ptsToPath([p1, p2, q2, q1]) }));
+    }
+  });
+})();
+
+// ---- 每个面：照片 + 月份名/编号 + 星期 + 2027 日期格 ----
+const defs = document.getElementById('defs');
+const bases = document.getElementById('bases');
+const images = document.getElementById('images');
+const calendars = document.getElementById('calendars');
+const outlines = document.getElementById('outlines');
+const hits = document.getElementById('hits');
+const state = months.map(() => ({ url: null }));
+const panels = [];
+const WEEK = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+const INK = '#211a20', SUN = '#c2255c';
+
+function text(x, y, str, size, opts) {
+  const t = el('text', Object.assign({
+    x: x, y: y, 'font-size': size, 'text-anchor': 'middle',
+    fill: INK, 'font-family': 'Helvetica, Arial, sans-serif'
+  }, opts || {}));
+  t.textContent = str;
+  return t;
+}
+
+months.forEach((m, i) => {
+  const d = ptsToPath(m.p.verts);
+  bases.append(el('path', { d: d }));
+  const clip = el('clipPath', { id: 'clip' + i, clipPathUnits: 'userSpaceOnUse' });
+  clip.append(el('path', { d: d }));
+  defs.append(clip);
+
+  const xs = m.p.verts.map(v => v[0]), ys = m.p.verts.map(v => v[1]);
+  const bx = Math.min(...xs), by = Math.min(...ys);
+  const bw = Math.max(...xs) - bx, bh = Math.max(...ys) - by;
+  const ig = el('g', { 'clip-path': 'url(#clip' + i + ')' });
+  const im = el('image', {
+    x: bx.toFixed(1), y: by.toFixed(1), width: bw.toFixed(1), height: bh.toFixed(1),
+    preserveAspectRatio: 'xMidYMid slice'
+  });
+  im.dataset.index = i;
+  ig.append(im);
+  images.append(ig);
+
+  // 日历层：外层裁剪在五边形内，内层按面朝向旋转
+  // （clip-path 与 transform 不能放同一元素，否则裁剪区会被一起旋转走）
+  const clipG = el('g', { 'clip-path': 'url(#clip' + i + ')' });
+  const cg = el('g', {
+    transform: 'translate(' + m.p.cx.toFixed(1) + ' ' + m.p.cy.toFixed(1) + ') rotate(' + m.rot.toFixed(1) + ')'
+  });
+  clipG.append(cg);
+  // 照片上的半透明白底，保证日期清楚；没照片时透明（面本身是白的）
+  const panel = el('rect', {
+    x: -86, y: -90, width: 172, height: 186, rx: 12,
+    fill: '#ffffff', opacity: 0
+  });
+  panels.push(panel);
+  cg.append(panel);
+
+  const colW = 22, x0 = -3 * colW; // 7 列，列中心 x0..x0+6*colW
+  // 月份名（左）+ 编号（右）
+  cg.append(text(-82, -64, m.name, 22, {
+    'text-anchor': 'start', 'font-style': 'italic', 'font-weight': '600',
+    'font-family': "'Snell Roundhand','Segoe Script','Brush Script MT',Georgia,serif"
+  }));
+  cg.append(text(82, -64, String(i + 1).padStart(2, '0'), 23, {
+    'text-anchor': 'end', 'font-weight': '700',
+    'font-family': "Georgia,'Times New Roman',serif"
+  }));
+
+  // 星期 + 日期格
+  const dg = el('g', {});
+  WEEK.forEach((w, c) => {
+    dg.append(text(x0 + c * colW, -40, w, 8.5, {
+      'font-weight': '700',
+      fill: c === 6 ? SUN : '#8a7a82'
+    }));
+  });
+  const first = new Date(YEAR, i, 1);
+  const offset = (first.getDay() + 6) % 7; // 周一为第一列
+  const days = new Date(YEAR, i + 1, 0).getDate();
+  for (let day = 1; day <= days; day++) {
+    const idx = offset + day - 1;
+    const c = idx % 7, row = Math.floor(idx / 7);
+    dg.append(text(x0 + c * colW, -16 + row * 20, String(day).padStart(2, '0'), 14.5, {
+      'font-weight': '600', fill: c === 6 ? SUN : INK
+    }));
+  }
+  cg.append(dg);
+  calendars.append(clipG);
+
+  outlines.append(el('path', { d: d }));
+
+  // 点面单独换照片
+  const hit = el('path', { d: d, fill: '#ffffff', opacity: 0 });
+  hit.style.cursor = 'pointer';
+  hit.addEventListener('click', () => {
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = 'image/*';
+    input.onchange = () => { if (input.files[0]) loadFile(i, input.files[0]); };
+    input.click();
+  });
+  hits.append(hit);
+});
+
+function loadFile(i, file) {
+  if (!file.type.startsWith('image/')) return;
+  const url = URL.createObjectURL(file);
+  if (state[i].url) URL.revokeObjectURL(state[i].url);
+  state[i].url = url;
+  document.querySelector('image[data-index="' + i + '"]').setAttribute('href', url);
+  panels[i].setAttribute('opacity', '0.72');
+}
+
+document.getElementById('bulk').addEventListener('change', e => {
+  [...e.target.files].filter(f => f.type.startsWith('image/')).slice(0, 12)
+    .forEach((f, i) => loadFile(i, f));
+  e.target.value = '';
+});
+document.getElementById('clear').onclick = () => {
+  state.forEach((s, i) => {
+    if (s.url) URL.revokeObjectURL(s.url);
+    s.url = null;
+    document.querySelector('image[data-index="' + i + '"]').removeAttribute('href');
+    panels[i].setAttribute('opacity', '0');
+  });
+};
+// ---- 导出高清 PNG（3 倍，2592×4608），iOS 长按保存 ----
+let lastBlob = null, lastUrl = null;
+async function exportPNG() {
+  const btn = document.getElementById('export');
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = '生成中…';
+  try {
+    const scale = 3;
+    const svg = document.getElementById('art').cloneNode(true);
+    svg.setAttribute('xmlns', NS);
+    svg.setAttribute('width', W * scale);
+    svg.setAttribute('height', H * scale);
+    let source = new XMLSerializer().serializeToString(svg);
+    const live = [...document.querySelectorAll('#images image')];
+    for (let i = 0; i < live.length; i++) {
+      const href = live[i].getAttribute('href');
+      if (!href) continue;
+      const data = await fetch(href).then(r => r.blob()).then(blob => new Promise(res => {
+        const rd = new FileReader();
+        rd.onload = () => res(rd.result);
+        rd.readAsDataURL(blob);
+      }));
+      const esc = data.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+      source = source.replace(
+        new RegExp('(<image[^>]*data-index="' + i + '"[^>]*?)\\s+href="[^"]*"'),
+        '$1 href="' + esc + '"'
+      );
+    }
+    const url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }));
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+    const c = document.createElement('canvas');
+    c.width = W * scale; c.height = H * scale;
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+    if (!blob) throw new Error('no blob');
+    lastBlob = blob;
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+    lastUrl = URL.createObjectURL(blob);
+    document.getElementById('ovTitle').textContent = '日历图做好啦（' + c.width + ' × ' + c.height + '）';
+    document.getElementById('ovText').textContent = 'iPhone 上长按下面的图片 →「存储到照片」即可保存；也可以点「保存 / 分享」。';
+    document.getElementById('ovImg').src = lastUrl;
+    document.getElementById('ovDownload').href = lastUrl;
+    document.getElementById('overlay').classList.add('open');
+    document.getElementById('overlay').scrollTop = 0;
+  } catch (err) {
+    document.getElementById('ovTitle').textContent = '导出没成功';
+    document.getElementById('ovText').textContent = '请再试一次；如果照片特别大，先少选几张试试。';
+    document.getElementById('ovImg').removeAttribute('src');
+    document.getElementById('overlay').classList.add('open');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+document.getElementById('export').onclick = exportPNG;
+document.getElementById('ovClose').onclick = () => document.getElementById('overlay').classList.remove('open');
+document.getElementById('ovShare').onclick = async () => {
+  if (!lastBlob) return;
+  const file = new File([lastBlob], '2027十二面体日历.png', { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: '2027 十二面体日历' }); } catch (e) {}
+  } else {
+    document.getElementById('ovDownload').click();
+  }
+};
+</script>
+</body>
+</html>
